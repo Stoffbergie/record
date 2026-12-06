@@ -898,9 +898,15 @@ body {
   flex-direction: column;
   gap: 0.25rem;
   white-space: nowrap;
+  max-width: 40%;
   z-index: 50;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
   pointer-events: none;
+}
+
+.timeline-tooltip > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .timeline-tooltip-right {
@@ -920,7 +926,7 @@ body {
 }
 
 .timeline-tooltip-title {
-  font-size: 0.6875rem;
+  font-size: 0.625rem;
   color: var(--text-tertiary);
   max-width: 200px;
   overflow: hidden;
@@ -1098,7 +1104,7 @@ body {
 
 .session-arrow {
   color: var(--text-tertiary);
-  font-size: 0.6875rem;
+  font-size: 0.625rem;
 }
 
 .session-duration {
@@ -1231,7 +1237,7 @@ body {
   height: 100%;
 }
 
-.weekly-bar-col.weekly-bar-future {
+.weekly-bar-col.weekly-bar-future .weekly-bar-track {
   opacity: 0.2;
 }
 
