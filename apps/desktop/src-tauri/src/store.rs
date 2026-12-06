@@ -1131,7 +1131,8 @@ impl SessionStore {
         self.migrate_add_project_columns()?;
 
         self.conn.execute_batch(
-            "CREATE INDEX IF NOT EXISTS idx_sessions_project ON app_sessions(project);",
+            "CREATE INDEX IF NOT EXISTS idx_sessions_project ON app_sessions(project);
+             CREATE INDEX IF NOT EXISTS idx_sessions_project_idle_ended ON app_sessions(project, is_idle, ended_at);",
         )?;
 
         Ok(())
