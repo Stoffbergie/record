@@ -4,7 +4,7 @@ use crate::types::{Heartbeat, LiveActivity, TrackerConfig};
 use chrono::Utc;
 use log::{error, info, warn};
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -66,6 +66,86 @@ impl MacOSProbe {
 
         bundle_id
     }
+}
+
+struct FrontWindow {
+    app_name: String,
+    title: String,
+    process_id: u64,
+    process_path: PathBuf,
+}
+
+fn front_window() -> Option<FrontWindow> {
+    use objc2_app_kit::NSWorkspace;
+    use objc2_core_foundation::{CFDictionary, CFNumber, CFString, CFType, CGRect};
+    use objc2_core_graphics::{
+        kCGNullWindowID, kCGWindowBounds, kCGWindowName, kCGWindowNumber, kCGWindowOwnerName,
+        kCGWindowOwnerPID, CGRectMakeWithDictionaryRepresentation, CGWindowListCopyWindowInfo,
+        CGWindowListOption,
+    };
+
+    let windows = CGWindowListCopyWindowInfo(
+        CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements,
+        kCGNullWindowID,
+    )?;
+    let windows = unsafe { windows.cast_unchecked::<CFDictionary<CFString, CFType>>() };
+
+    let app = NSWorkspace::sharedWorkspace().frontmostApplication()?;
+    let pid = i64::from(app.processIdentifier());
+    let process_path = app
+        .bundleURL()
+        .and_then(|url| url.path())
+        .map(|path| PathBuf::from(path.to_string()))
+        .unwrap_or_default();
+
+    let mut app_name = String::new();
+    let mut title = String::new();
+
+    for window in windows {
+        let number = |key: &CFString| {
+            window
+                .get(key)
+                .and_then(|value| value.downcast_ref::<CFNumber>().and_then(|n| n.as_i64()))
+        };
+        let string = |key: &CFString| {
+            window
+                .get(key)
+                .and_then(|value| value.downcast_ref::<CFString>().map(|s| s.to_string()))
+        };
+
+        if number(unsafe { kCGWindowOwnerPID }) != Some(pid) {
+            continue;
+        }
+
+        if let Some(bounds) = window
+            .get(unsafe { kCGWindowBounds })
+            .and_then(|value| value.downcast::<CFDictionary>().ok())
+        {
+            let mut rect = CGRect::default();
+            unsafe { CGRectMakeWithDictionaryRepresentation(Some(&bounds), &mut rect) };
+            if rect.size.width < 50.0 || rect.size.height < 50.0 {
+                continue;
+            }
+        }
+
+        if let Some(name) = string(unsafe { kCGWindowName }) {
+            title = name;
+        }
+        if let Some(owner) = string(unsafe { kCGWindowOwnerName }) {
+            app_name = owner;
+        }
+
+        if number(unsafe { kCGWindowNumber }).is_some() {
+            return Some(FrontWindow {
+                app_name,
+                title,
+                process_id: pid as u64,
+                process_path,
+            });
+        }
+    }
+
+    None
 }
 
 fn ax_window_title(pid: u64) -> Option<String> {
@@ -171,19 +251,14 @@ fn ax_window_title(pid: u64) -> Option<String> {
 
 impl SystemProbe for MacOSProbe {
     fn foreground_app(&self) -> Option<(String, String, String)> {
-        match active_win_pos_rs::get_active_window() {
-            Ok(win) => {
-                let app_name = win.app_name;
-                let bundle_id = self.cached_bundle_id(&win.process_path);
-                let title = if win.title.is_empty() {
-                    ax_window_title(win.process_id).unwrap_or_default()
-                } else {
-                    win.title
-                };
-                Some((app_name, bundle_id, title))
-            }
-            Err(_) => None,
-        }
+        let win = front_window()?;
+        let bundle_id = self.cached_bundle_id(&win.process_path);
+        let title = if win.title.is_empty() {
+            ax_window_title(win.process_id).unwrap_or_default()
+        } else {
+            win.title
+        };
+        Some((win.app_name, bundle_id, title))
     }
 
     fn idle_seconds(&self) -> u64 {
