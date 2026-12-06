@@ -2009,9 +2009,9 @@ mod properties {
             .conn
             .query_row(
                 "SELECT
-                    (SELECT COALESCE(GROUP_CONCAT(id || ':' || name || ':' || color || ':' || initials, ','), '') FROM spaces),
+                    (SELECT COALESCE(GROUP_CONCAT(id || ':' || quote(name) || ':' || quote(color) || ':' || quote(initials) || ':' || quote(emoji), ','), '') FROM spaces),
                     (SELECT COALESCE(GROUP_CONCAT(space_id || ':' || project, ','), '') FROM space_projects),
-                    (SELECT COALESCE(GROUP_CONCAT(project || ':' || COALESCE(expires_at, ''), ','), '') FROM project_exclusions)",
+                    (SELECT COALESCE(GROUP_CONCAT(quote(project) || ':' || quote(expires_at), ','), '') FROM project_exclusions)",
                 [],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
@@ -2332,7 +2332,7 @@ mod properties {
                 for project in excluded_projects(exclusion_mask) {
                     store.add_project_exclusion(&project, None).unwrap();
                 }
-                let space = store.create_space("Work", "#000000", "WK", None).unwrap();
+                let space = store.create_space("Work", "#000000", "WK", Some("W")).unwrap();
                 store.add_project_to_space(space.id, PROJECTS[0]).unwrap();
                 let snapshot = query_snapshot(&store, &days);
                 store.conn.execute_batch(
