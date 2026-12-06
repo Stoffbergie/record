@@ -1779,7 +1779,6 @@ mod properties {
     struct Calendar {
         first_start_offset_minutes: i64,
         day_lengths_minutes: Vec<i64>,
-        first_beat_before_boundary_secs: i64,
     }
 
     #[derive(Debug, Clone)]
@@ -1809,15 +1808,11 @@ mod properties {
         (
             -14 * 60..=14 * 60i64,
             prop::collection::vec(prop::sample::select(DAY_LENGTHS_MINUTES.to_vec()), 3),
-            0..7200i64,
         )
             .prop_map(
-                |(first_start_offset_minutes, day_lengths_minutes, first_beat_before_boundary_secs)| {
-                    Calendar {
-                        first_start_offset_minutes,
-                        day_lengths_minutes,
-                        first_beat_before_boundary_secs,
-                    }
+                |(first_start_offset_minutes, day_lengths_minutes)| Calendar {
+                    first_start_offset_minutes,
+                    day_lengths_minutes,
                 },
             )
     }
@@ -1859,15 +1854,12 @@ mod properties {
         days
     }
 
-    fn first_beat_time(days: &[DayRange], calendar: &Calendar) -> DateTime<Utc> {
-        days[0].end - Duration::seconds(calendar.first_beat_before_boundary_secs)
+    fn first_beat_time(days: &[DayRange], beats: &[Beat]) -> DateTime<Utc> {
+        let span_secs: i64 = beats.iter().map(|beat| beat.step_secs.max(0)).sum();
+        days[0].end - Duration::seconds(span_secs / 2)
     }
 
-    fn record_beats(
-        store: &SessionStore,
-        beats: &[Beat],
-        first: DateTime<Utc>,
-    ) -> Vec<Heartbeat> {
+    fn record_beats(store: &SessionStore, beats: &[Beat], first: DateTime<Utc>) -> Vec<Heartbeat> {
         let mut timestamp = first;
         let mut recorded = Vec::new();
         for beat in beats {
@@ -1958,15 +1950,25 @@ mod properties {
         range_start: DateTime<Utc>,
         range_end: DateTime<Utc>,
     ) -> i64 {
-        let clipped: Vec<_> = intervals
+        let mut clipped: Vec<_> = intervals
             .iter()
             .map(|(start, end)| ((*start).max(range_start), (*end).min(range_end)))
             .filter(|(start, end)| end > start)
             .collect();
-        merge_intervals(clipped)
-            .iter()
-            .map(|(start, end)| (*end - *start).num_seconds())
-            .sum()
+        clipped.sort();
+        let mut covered_secs = 0;
+        let mut covered_until: Option<DateTime<Utc>> = None;
+        for (start, end) in clipped {
+            let counted_from = match covered_until {
+                Some(until) => start.max(until),
+                None => start,
+            };
+            if end > counted_from {
+                covered_secs += (end - counted_from).num_seconds();
+                covered_until = Some(end);
+            }
+        }
+        covered_secs
     }
 
     fn excluded_projects(mask: u8) -> BTreeSet<String> {
@@ -1976,6 +1978,32 @@ mod properties {
             .filter(|(index, _)| mask & (1 << index) != 0)
             .map(|(_, project)| project.to_string())
             .collect()
+    }
+
+    fn stored_rows(store: &SessionStore) -> String {
+        let mut agent_statement = store
+            .conn
+            .prepare(
+                "SELECT id, agent, project, session_ref, started_at, ended_at, duration_secs
+                 FROM agent_sessions ORDER BY id ASC",
+            )
+            .unwrap();
+        let agent_rows: Vec<(i64, String, String, String, String, String, i64)> = agent_statement
+            .query_map([], |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                    row.get(6)?,
+                ))
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        format!("{:?}\n{:?}", all_sessions(store), agent_rows)
     }
 
     fn query_snapshot(store: &SessionStore, days: &[DayRange]) -> String {
@@ -2024,7 +2052,7 @@ mod properties {
         ) {
             let store = property_store();
             let days = build_days(&calendar);
-            record_beats(&store, &beats, first_beat_time(&days, &calendar));
+            record_beats(&store, &beats, first_beat_time(&days, &beats));
             let sessions = all_sessions(&store);
 
             let mut days_total = 0;
@@ -2064,14 +2092,15 @@ mod properties {
             for pair in sessions.windows(2) {
                 prop_assert!(pair[0].ended_at <= pair[1].started_at, "sessions overlap: {:?}", pair);
             }
-            for session in &sessions {
-                for heartbeat in &heartbeats {
-                    if heartbeat.timestamp > session.started_at && heartbeat.timestamp <= session.ended_at {
-                        prop_assert_eq!(&heartbeat.bundle_id, &session.bundle_id);
-                        prop_assert_eq!(&heartbeat.project, &session.project);
-                        prop_assert_eq!(heartbeat.is_idle, session.is_idle);
-                    }
-                }
+            for heartbeat in &heartbeats {
+                let holders: Vec<&AppSession> = sessions
+                    .iter()
+                    .filter(|session| heartbeat.timestamp > session.started_at && heartbeat.timestamp <= session.ended_at)
+                    .collect();
+                prop_assert_eq!(holders.len(), 1, "heartbeat at {} held by {:?}", heartbeat.timestamp, holders);
+                prop_assert_eq!(&heartbeat.bundle_id, &holders[0].bundle_id);
+                prop_assert_eq!(&heartbeat.project, &holders[0].project);
+                prop_assert_eq!(heartbeat.is_idle, holders[0].is_idle);
             }
         }
 
@@ -2084,7 +2113,7 @@ mod properties {
         ) {
             let store = property_store();
             let days = build_days(&calendar);
-            let first = first_beat_time(&days, &calendar);
+            let first = first_beat_time(&days, &beats);
             record_beats(&store, &beats, first);
             record_agent_work(&store, &work, first);
             let excluded = excluded_projects(exclusion_mask);
@@ -2095,9 +2124,11 @@ mod properties {
             let agent_intervals = all_agent_intervals(&store);
 
             let mut all_time: BTreeMap<String, Vec<(DateTime<Utc>, DateTime<Utc>)>> = BTreeMap::new();
+            let mut focus_time: BTreeMap<String, Vec<(DateTime<Utc>, DateTime<Utc>)>> = BTreeMap::new();
             for session in sessions.iter().filter(|session| !session.is_idle) {
                 if let Some(project) = &session.project {
                     all_time.entry(project.clone()).or_default().push((session.started_at, session.ended_at));
+                    focus_time.entry(project.clone()).or_default().push((session.started_at, session.ended_at));
                 }
             }
             for (project, start, end) in &agent_intervals {
@@ -2126,7 +2157,9 @@ mod properties {
                     let expected = merged_overlap_secs(intervals, day.start, day.end);
                     let shown = projects.iter().find(|item| &item.project == project);
                     if expected >= 60 {
-                        prop_assert_eq!(shown.map(|item| item.total_secs), Some(expected), "{} on {}", project, day.date);
+                        let focus = focus_time.get(project).map(|intervals| merged_overlap_secs(intervals, day.start, day.end)).unwrap_or(0);
+                        let shown_split = shown.map(|item| (item.total_secs, item.active_secs, item.agent_secs));
+                        prop_assert_eq!(shown_split, Some((expected, focus, expected - focus)), "{} on {}", project, day.date);
                     } else {
                         prop_assert!(shown.is_none());
                     }
@@ -2153,39 +2186,51 @@ mod properties {
         ) {
             let store = property_store();
             let days = build_days(&calendar);
-            let first = first_beat_time(&days, &calendar);
+            let first = first_beat_time(&days, &beats);
             record_beats(&store, &beats, first);
             record_agent_work(&store, &work, first);
             let space = store.create_space("Work", "#000000", "WK", None).unwrap();
-            for project in PROJECTS {
+            let other_space = store.create_space("Home", "#ffffff", "HM", None).unwrap();
+            let space_projects = [PROJECTS[0], PROJECTS[2]];
+            for project in space_projects {
                 store.add_project_to_space(space.id, project).unwrap();
             }
+            store.add_project_to_space(other_space.id, PROJECTS[1]).unwrap();
 
             let csv = store.export_space_csv(space.id, &days).unwrap();
-            let mut expected = String::from("date,project,active_secs,agent_secs,total_secs,session_count\n");
+            let mut csv_lines = csv.lines();
+            prop_assert_eq!(csv_lines.next(), Some("date,project,active_secs,agent_secs,total_secs,session_count"));
+            let mut exported: Vec<&str> = csv_lines.collect();
+            exported.sort();
+            let mut expected = Vec::new();
             for day in &days {
                 let projects = store.get_daily_projects(day).unwrap();
                 let spaces = store.get_daily_spaces(day).unwrap();
-                let space_total: i64 = spaces
-                    .iter()
-                    .filter(|usage| usage.space.as_ref().map(|value| value.id) == Some(space.id))
-                    .map(|usage| usage.total_secs)
-                    .sum();
-                let projects_total: i64 = projects.iter().map(|project| project.total_secs).sum();
-                prop_assert_eq!(space_total, projects_total);
-                let mut names = PROJECTS.to_vec();
-                names.sort();
-                for name in names {
+                for (space_id, names) in [(space.id, space_projects.to_vec()), (other_space.id, vec![PROJECTS[1]])] {
+                    let space_total: i64 = spaces
+                        .iter()
+                        .filter(|usage| usage.space.as_ref().map(|value| value.id) == Some(space_id))
+                        .map(|usage| usage.total_secs)
+                        .sum();
+                    let projects_total: i64 = projects
+                        .iter()
+                        .filter(|project| names.contains(&project.project.as_str()))
+                        .map(|project| project.total_secs)
+                        .sum();
+                    prop_assert_eq!(space_total, projects_total);
+                }
+                for name in space_projects {
                     match projects.iter().find(|project| project.project == name) {
-                        Some(project) => expected.push_str(&format!(
-                            "{},{},{},{},{},{}\n",
+                        Some(project) => expected.push(format!(
+                            "{},{},{},{},{},{}",
                             day.date, name, project.active_secs, project.agent_secs, project.total_secs, project.session_count
                         )),
-                        None => expected.push_str(&format!("{},{},0,0,0,0\n", day.date, name)),
+                        None => expected.push(format!("{},{},0,0,0,0", day.date, name)),
                     }
                 }
             }
-            prop_assert_eq!(csv, expected);
+            expected.sort();
+            prop_assert_eq!(exported, expected);
         }
 
         #[test]
@@ -2197,22 +2242,47 @@ mod properties {
         ) {
             let mut store = property_store();
             let now = Utc::now();
-            let span: i64 = beats.iter().map(|beat| beat.step_secs).sum();
-            record_beats(&store, &beats, now - Duration::seconds(span + 2));
-            let expires_at = now + Duration::seconds(expires_in_secs);
-            store.set_live_activity(Some(LiveActivity {
-                bundle_id: APPS[live_app].to_string(),
-                expires_at,
-            }));
             let today_start = now - Duration::seconds(today_started_secs_ago);
             let yesterday = DayRange { date: "yesterday".to_string(), start: today_start - Duration::days(1), end: today_start };
             let today = DayRange { date: "today".to_string(), start: today_start, end: today_start + Duration::days(1) };
             let tomorrow = DayRange { date: "tomorrow".to_string(), start: today.end, end: today.end + Duration::days(1) };
+            let live_bundle = APPS[live_app].to_string();
+            let seen_on = |day: &DayRange| {
+                let mut seen = Heartbeat {
+                    app_name: live_bundle.clone(),
+                    bundle_id: live_bundle.clone(),
+                    window_title: String::new(),
+                    is_idle: false,
+                    timestamp: day.start + Duration::hours(12),
+                    project: None,
+                    detail: None,
+                };
+                store.record_heartbeat(seen.clone()).unwrap();
+                seen.timestamp += Duration::seconds(5);
+                store.record_heartbeat(seen).unwrap();
+            };
+            seen_on(&yesterday);
+            let span: i64 = beats.iter().map(|beat| beat.step_secs).sum();
+            record_beats(&store, &beats, now - Duration::seconds(span + 2));
+            seen_on(&tomorrow);
 
-            prop_assert!(store.get_daily_summary(&yesterday).unwrap().live_activity.is_none());
-            prop_assert!(store.get_daily_summary(&tomorrow).unwrap().live_activity.is_none());
+            store.set_live_activity(Some(LiveActivity {
+                bundle_id: live_bundle.clone(),
+                expires_at: now + Duration::hours(1),
+            }));
+            for other_day in [&yesterday, &tomorrow] {
+                let summary = store.get_daily_summary(other_day).unwrap();
+                prop_assert!(summary.apps.iter().any(|app| app.bundle_id == live_bundle));
+                prop_assert!(summary.live_activity.is_none(), "live counter on {}", other_day.date);
+            }
+
+            let expires_at = now + Duration::seconds(expires_in_secs);
+            store.set_live_activity(Some(LiveActivity {
+                bundle_id: live_bundle.clone(),
+                expires_at,
+            }));
             let summary = store.get_daily_summary(&today).unwrap();
-            let tracked = summary.apps.iter().any(|app| app.bundle_id == APPS[live_app]);
+            let tracked = summary.apps.iter().any(|app| app.bundle_id == live_bundle);
             let checked_at = Utc::now();
             if !tracked || expires_at <= now {
                 prop_assert!(summary.live_activity.is_none());
@@ -2232,8 +2302,8 @@ mod properties {
             let directory = tempfile::tempdir().unwrap();
             let path = directory.path().join("record.db");
             let days = build_days(&calendar);
-            let first = first_beat_time(&days, &calendar);
-            let (with_indexes, row_counts) = {
+            let first = first_beat_time(&days, &beats);
+            let (with_indexes, rows_before) = {
                 let store = SessionStore::new(Connection::open(&path).unwrap(), TrackerConfig::default()).unwrap();
                 record_beats(&store, &beats, first);
                 record_agent_work(&store, &work, first);
@@ -2249,12 +2319,7 @@ mod properties {
                      DROP INDEX idx_sessions_project_idle_ended;",
                 ).unwrap();
                 prop_assert_eq!(&query_snapshot(&store, &days), &snapshot);
-                let counts: (i64, i64) = store.conn.query_row(
-                    "SELECT (SELECT COUNT(*) FROM app_sessions), (SELECT COUNT(*) FROM agent_sessions)",
-                    [],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
-                ).unwrap();
-                (snapshot, counts)
+                (snapshot, stored_rows(&store))
             };
 
             let reopened = SessionStore::new(Connection::open(&path).unwrap(), TrackerConfig::default()).unwrap();
@@ -2265,12 +2330,7 @@ mod properties {
                 |row| row.get(0),
             ).unwrap();
             prop_assert_eq!(index_count, 3);
-            let counts: (i64, i64) = reopened.conn.query_row(
-                "SELECT (SELECT COUNT(*) FROM app_sessions), (SELECT COUNT(*) FROM agent_sessions)",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            ).unwrap();
-            prop_assert_eq!(counts, row_counts);
+            prop_assert_eq!(stored_rows(&reopened), rows_before);
             prop_assert_eq!(query_snapshot(&reopened, &days), with_indexes);
         }
     }
