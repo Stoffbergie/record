@@ -30,4 +30,5 @@ base64 = "0.23.1"
 tauri-plugin-dialog = "2.9.0"
 
 [dev-dependencies]
+proptest = "1"
 tempfile = "3"
