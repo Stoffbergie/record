@@ -227,7 +227,11 @@ body {
 }
 
 .today-stats.has-agent {
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.today-stats.has-agent .stat-card {
+  padding-inline: 0.75rem;
 }
 
 .stat-card {
@@ -399,6 +403,7 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
+  gap: 0.75rem;
 }
 
 .app-name {
@@ -1015,6 +1020,7 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
+  gap: 0.75rem;
   margin-bottom: 0.25rem;
 }
 
@@ -1022,11 +1028,15 @@ body {
   font-size: 0.8125rem;
   font-weight: 500;
   color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .project-duration {
   font-size: 0.75rem;
   color: var(--text-secondary);
+  flex-shrink: 0;
 }
 
 .project-bar-track {
