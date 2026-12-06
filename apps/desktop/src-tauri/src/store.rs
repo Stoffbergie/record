@@ -1078,6 +1078,7 @@ impl SessionStore {
             CREATE INDEX IF NOT EXISTS idx_sessions_started ON app_sessions(started_at);
             CREATE INDEX IF NOT EXISTS idx_sessions_bundle ON app_sessions(bundle_id);
             CREATE INDEX IF NOT EXISTS idx_sessions_idle ON app_sessions(is_idle);
+            CREATE INDEX IF NOT EXISTS idx_sessions_idle_ended ON app_sessions(is_idle, ended_at);
 
             CREATE TABLE IF NOT EXISTS app_exclusions (
                 bundle_id TEXT PRIMARY KEY,
@@ -1117,6 +1118,7 @@ impl SessionStore {
             CREATE INDEX IF NOT EXISTS idx_agent_sessions_started ON agent_sessions(started_at);
             CREATE INDEX IF NOT EXISTS idx_agent_sessions_project ON agent_sessions(project);
             CREATE INDEX IF NOT EXISTS idx_agent_sessions_ref ON agent_sessions(session_ref);
+            CREATE INDEX IF NOT EXISTS idx_agent_sessions_ended ON agent_sessions(ended_at);
 
             CREATE TABLE IF NOT EXISTS agent_scan_cursor (
                 id INTEGER PRIMARY KEY CHECK (id = 1),
