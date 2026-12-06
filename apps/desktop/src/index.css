@@ -1814,14 +1814,14 @@ body {
 }
 
 .date-nav-btn:active:not(:disabled),
-.app-detail-back:active,
-.app-detail-ignore:active,
-.modal-btn:active,
-.onboarding-btn:active,
-.spaces-new-btn:active,
-.space-btn-primary:active,
-.space-btn-ghost:active,
-.space-btn-danger:active {
+.app-detail-back:active:not(:disabled),
+.app-detail-ignore:active:not(:disabled),
+.modal-btn:active:not(:disabled),
+.onboarding-btn:active:not(:disabled),
+.spaces-new-btn:active:not(:disabled),
+.space-btn-primary:active:not(:disabled),
+.space-btn-ghost:active:not(:disabled),
+.space-btn-danger:active:not(:disabled) {
   transform: scale(0.96);
 }
 
