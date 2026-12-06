@@ -16,7 +16,7 @@
     "check": "pnpm lint && pnpm typecheck && pnpm run doctor && pnpm fmt:rust && pnpm clippy && pnpm test"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.4.6",
-    "react-doctor": "^0.5.5"
+    "@biomejs/biome": "^2.6.10",
+    "react-doctor": "^0.9.23"
   }
 }
