@@ -163,6 +163,8 @@ function Timeline(props: { sessions: AppSession[]; date: Date }) {
             style={{
               left: block().left > 60 ? 'auto' : `${block().left}%`,
               right: block().left > 60 ? `${100 - block().left - block().width}%` : 'auto',
+              'max-width':
+                block().left > 60 ? `${block().left + block().width}%` : `${100 - block().left}%`,
             }}
           >
             <span class="timeline-tooltip-time mono">{block().timeRange}</span>
