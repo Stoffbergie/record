@@ -1822,3 +1822,23 @@ body {
     color-scheme: light;
   }
 }
+
+.date-nav-btn:active:not(:disabled),
+.app-detail-back:active:not(:disabled),
+.app-detail-ignore:active:not(:disabled),
+.modal-btn:active:not(:disabled),
+.onboarding-btn:active:not(:disabled),
+.spaces-new-btn:active:not(:disabled),
+.space-btn-primary:active:not(:disabled),
+.space-btn-ghost:active:not(:disabled),
+.space-btn-danger:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0s !important;
+  }
+}
