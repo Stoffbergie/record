@@ -57,7 +57,7 @@ pnpm install
 pnpm dev
 ```
 
-Requires macOS, [Rust](https://rustup.rs/) 1.77.2 or newer, [Node.js](https://nodejs.org/) 22+, [pnpm](https://pnpm.io/) 10+, and Xcode Command Line Tools.
+Requires macOS, [Rust](https://rustup.rs/) 1.77.2 or newer, the [Tauri CLI](https://v2.tauri.app/reference/cli/) (`cargo install tauri-cli --version '^2'`), [Node.js](https://nodejs.org/) 22+, [pnpm](https://pnpm.io/) 10+, and Xcode Command Line Tools.
 
 | Command | What it does |
 |---------|-------------|
