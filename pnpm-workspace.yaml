@@ -5,3 +5,5 @@ allowBuilds:
   esbuild: true
 onlyBuiltDependencies:
   - esbuild
+overrides:
+  eslint>minimatch: ^11.0.8
