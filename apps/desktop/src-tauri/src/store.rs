@@ -122,9 +122,10 @@ impl SessionStore {
             return Ok(Some(Some(ended_at)));
         }
 
+        let clock_moved_back = heartbeat.timestamp < ended_at;
         let gap = (heartbeat.timestamp - ended_at).num_seconds();
 
-        if gap > self.config.merge_gap_secs {
+        if clock_moved_back || gap > self.config.merge_gap_secs {
             return Ok(Some(Some(ended_at)));
         }
 
@@ -1521,6 +1522,26 @@ mod tests {
     }
 
     #[test]
+    fn heartbeat_after_clock_steps_back_starts_a_new_session() {
+        let store = test_store();
+        let day = utc_day("2026-03-07");
+        let first = day.start + Duration::hours(12);
+        let earlier = first - Duration::seconds(6);
+
+        let mut before_step = heartbeat("Terminal", "com.apple.Terminal");
+        before_step.timestamp = first;
+        let mut after_step = heartbeat("Terminal", "com.apple.Terminal");
+        after_step.timestamp = earlier;
+        store.record_heartbeat(before_step).unwrap();
+        store.record_heartbeat(after_step).unwrap();
+
+        let sessions = store.get_sessions(day.start, day.end).unwrap();
+        assert_eq!(sessions.len(), 2);
+        assert!(sessions.iter().all(|session| session.duration_secs > 0));
+        assert_eq!(store.get_daily_summary(&day).unwrap().total_active_secs, 6);
+    }
+
+    #[test]
     fn single_heartbeat_creates_one_session() {
         let store = test_store();
         let hb = heartbeat("Safari", "com.apple.Safari");
@@ -2354,6 +2375,25 @@ mod properties {
             prop_assert_eq!(index_count, 3);
             prop_assert_eq!(stored_rows(&reopened), rows_before);
             prop_assert_eq!(query_snapshot(&reopened, &days), with_indexes);
+        }
+
+        #[test]
+        fn clock_changes_never_make_time_negative(
+            beats in prop::collection::vec(beat_strategy(-60), 1..300),
+            calendar in calendar_strategy(),
+        ) {
+            let store = property_store();
+            let days = build_days(&calendar);
+            record_beats(&store, &beats, first_beat_time(&days, &beats));
+            for session in all_sessions(&store) {
+                prop_assert!(session.duration_secs >= 0, "negative session {:?}", session);
+                prop_assert!(session.ended_at >= session.started_at, "reversed session {:?}", session);
+            }
+            for day in &days {
+                let summary = store.get_daily_summary(day).unwrap();
+                prop_assert!(summary.total_active_secs >= 0, "negative day {:?}", summary);
+                prop_assert!(summary.total_idle_secs >= 0, "negative idle {:?}", summary);
+            }
         }
     }
 }
