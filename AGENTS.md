@@ -22,7 +22,7 @@ Everything reusable goes in `packages/`. The types package defines the contract 
 | Desktop framework | Tauri v2 | Not v1. API differences are significant. |
 | Frontend | Solid.js + Vite | NOT SolidStart. No router. Signal-based view switching. |
 | Backend | Rust | Tracker daemon, SQLite store, tray icon, app icon extraction. |
-| Database | SQLite via rusqlite 0.31 (bundled) | WAL mode. RFC3339 timestamps as TEXT. |
+| Database | SQLite via rusqlite 0.43 (bundled) | WAL mode. RFC3339 timestamps as TEXT. |
 | Linting/formatting (TS) | Biome | Single config at repo root. |
 | Linting/formatting (Rust) | cargo fmt + clippy | Standard rustfmt, clippy with `-D warnings`. |
 | Pre-commit hooks | Lefthook | Config in `lefthook.yml`. |
@@ -121,7 +121,7 @@ Matches the stoff.dev palette. Figtree for body text, JetBrains Mono for numbers
 
 Port 5173/5174 conflicts: kill stale Vite processes before `pnpm dev` or the Tauri webview connects to the wrong port and shows a blank window.
 
-`active-win-pos-rs` 0.9 has `process_path` not `bundle_id`. We resolve bundle IDs ourselves.
+`active-win-pos-rs` 0.11 has `process_path` not `bundle_id`. We resolve bundle IDs ourselves.
 
 The `src-tauri/` directory must be a sibling to the frontend build output. Do not move it.
 

@@ -518,8 +518,7 @@ pub fn run() {
             let menu = Menu::with_items(app, &[&show, &quit])?;
 
             TrayIconBuilder::new()
-                .icon(Image::from_bytes(include_bytes!("../icons/tray.png"))?)
-                .icon_as_template(true)
+                .icon_templated(Image::from_bytes(include_bytes!("../icons/tray.png"))?)
                 .menu(&menu)
                 .tooltip("Record")
                 .on_menu_event(|app, event| match event.id().as_ref() {
