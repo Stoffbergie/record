@@ -3,13 +3,5 @@
   "identifier": "default",
   "description": "enables the default permissions",
   "windows": ["main"],
-  "permissions": [
-    "core:default",
-    "sql:default",
-    "sql:allow-load",
-    "sql:allow-execute",
-    "sql:allow-select",
-    "autostart:default",
-    "dialog:default"
-  ]
+  "permissions": ["core:default", "autostart:default", "dialog:default"]
 }

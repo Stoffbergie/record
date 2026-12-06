@@ -140,7 +140,7 @@ impl ProjectAdapter for DiaAdapter {
         let source_mtime = std::fs::metadata(&db_path).ok()?.modified().ok()?;
         let needs_copy = {
             let last = self.last_copy.lock().ok()?;
-            last.map_or(true, |t| source_mtime > t)
+            last.is_none_or(|t| source_mtime > t)
         };
         if needs_copy {
             std::fs::copy(&db_path, &tmp_path).ok()?;
