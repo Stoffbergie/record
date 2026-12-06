@@ -2003,7 +2003,23 @@ mod properties {
             .unwrap()
             .collect::<rusqlite::Result<Vec<_>>>()
             .unwrap();
-        format!("{:?}\n{:?}", all_sessions(store), agent_rows)
+        let settings: (String, String, String) = store
+            .conn
+            .query_row(
+                "SELECT
+                    (SELECT COALESCE(GROUP_CONCAT(id || ':' || name || ':' || color || ':' || initials, ','), '') FROM spaces),
+                    (SELECT COALESCE(GROUP_CONCAT(space_id || ':' || project, ','), '') FROM space_projects),
+                    (SELECT COALESCE(GROUP_CONCAT(project || ':' || COALESCE(expires_at, ''), ','), '') FROM project_exclusions)",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        format!(
+            "{:?}\n{:?}\n{:?}",
+            all_sessions(store),
+            agent_rows,
+            settings
+        )
     }
 
     fn query_snapshot(store: &SessionStore, days: &[DayRange]) -> String {
@@ -2053,7 +2069,11 @@ mod properties {
             let store = property_store();
             let days = build_days(&calendar);
             record_beats(&store, &beats, first_beat_time(&days, &beats));
+            let boundary = days[1].end;
+            let straddle = [Beat { step_secs: 0, app: 0, project: None, idle: false }, Beat { step_secs: 6, app: 0, project: None, idle: false }];
+            record_beats(&store, &straddle, boundary - Duration::seconds(3));
             let sessions = all_sessions(&store);
+            prop_assert!(sessions.iter().any(|session| session.started_at < boundary && session.ended_at > boundary));
 
             let mut days_total = 0;
             for day in &days {
