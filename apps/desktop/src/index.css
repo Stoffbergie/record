@@ -230,6 +230,10 @@ body {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.today-stats.has-agent .stat-card {
+  padding-inline: 0.75rem;
+}
+
 .stat-card {
   background: var(--bg-raised);
   border: 1px solid var(--border-subtle);
