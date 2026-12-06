@@ -492,6 +492,7 @@ pub fn run() {
             let app_data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&app_data_dir)?;
             let db_path = app_data_dir.join("record.db");
+            let first_launch = !db_path.exists();
 
             let config = TrackerConfig::default();
             let conn = rusqlite::Connection::open(&db_path).expect("failed to open database");
@@ -550,7 +551,7 @@ pub fn run() {
                 .build(app)?;
 
             let autostart = app.autolaunch();
-            if !autostart.is_enabled().unwrap_or(false) {
+            if first_launch && !autostart.is_enabled().unwrap_or(false) {
                 let _ = autostart.enable();
             }
 
