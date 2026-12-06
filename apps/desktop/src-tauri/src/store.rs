@@ -1767,6 +1767,8 @@ mod properties {
         28 * 60,
     ];
 
+    type Spans = Vec<(DateTime<Utc>, DateTime<Utc>)>;
+
     #[derive(Debug, Clone)]
     struct Beat {
         step_secs: i64,
@@ -2143,8 +2145,8 @@ mod properties {
             let sessions = all_sessions(&store);
             let agent_intervals = all_agent_intervals(&store);
 
-            let mut all_time: BTreeMap<String, Vec<(DateTime<Utc>, DateTime<Utc>)>> = BTreeMap::new();
-            let mut focus_time: BTreeMap<String, Vec<(DateTime<Utc>, DateTime<Utc>)>> = BTreeMap::new();
+            let mut all_time: BTreeMap<String, Spans> = BTreeMap::new();
+            let mut focus_time: BTreeMap<String, Spans> = BTreeMap::new();
             for session in sessions.iter().filter(|session| !session.is_idle) {
                 if let Some(project) = &session.project {
                     all_time.entry(project.clone()).or_default().push((session.started_at, session.ended_at));
